@@ -1,0 +1,16 @@
+BONDI AL DÍA: cómo ponerla en línea
+
+1. Supabase: ya está hecho (23/12/2026). El script queda en sql/ por si hay que rehacerlo.
+2. GitHub: crear un repositorio público nuevo y subir todo el contenido de esta carpeta.
+3. En el repositorio: Settings > Pages > Branch "main" > Save. A los minutos da el link.
+4. Abrir el link en el celular. Para instalarla:
+   Android: menú de Chrome > Agregar a pantalla de inicio.
+   iPhone: Safari > Compartir > Agregar a inicio.
+5. Panel interno: el mismo link terminado en panel.html. Entran los de la tabla "editores".
+
+Los ómnibus llegan por el Worker de Cloudflare del Monitor STM (ver config.js).
+
+Los desvíos salen del Registro de Desvíos (tabla registro_desvios), sin cargar nada de nuevo.
+Fotos: se revisan en el teléfono y, si se detecta una cara, no se suben. Quedan en una
+carpeta privada de Supabase (pub-fotos) y se ven y se borran desde el panel.
+Detector: face-api (licencia MIT, en caras/).

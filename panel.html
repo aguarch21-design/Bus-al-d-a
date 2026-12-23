@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es-UY"><head><meta charset="utf-8"><title>Panel de avisos · Bondi al Día</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--azul:#003580;--oro:#f5a800;--bg:light-dark(#fff,#0b1730);--ink:light-dark(#0b1a33,#eef3fc);--sua:light-dark(#4d5b74,#a9b7d2);--cam:light-dark(#edf1f8,#1c2f55);--lin:light-dark(#d5dce9,#2d426d)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:1px solid var(--lin);background:var(--cam);padding:0 14px}button{cursor:pointer;font-weight:650}:focus-visible{outline:3px solid var(--oro)}
+header{background:var(--azul);color:#fff;padding:18px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}h1{font-size:24px;margin:0;flex:1}header button{background:#ffffff22;border:0;color:#fff}
+main{max-width:1180px;margin:auto;padding:20px}.barra{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}.barra [aria-pressed=true]{background:var(--azul);color:#fff}.barra .fin{margin-inline-start:auto}
+#entrar{max-width:380px;margin:8vh auto;display:grid;gap:12px}#entrar button{background:var(--oro);color:#0b1a33;border:0}
+article{display:grid;grid-template-columns:130px 1fr auto;gap:6px 20px;padding:16px 0;border-top:1px solid var(--lin);align-items:start}article strong{font-size:22px;line-height:1.2}article small,.sua{color:var(--sua);font-size:14px}article p{margin:2px 0}
+.rep{background:var(--oro);color:#0b1a33;border-radius:6px;padding:1px 7px;font-size:14px;font-weight:650;display:inline-block}#msg{font-weight:600}a{color:light-dark(#003580,#9cc2ff)}
+@media(max-width:640px){article{grid-template-columns:1fr}h1{font-size:21px;flex-basis:100%}}
+</style></head><body>
+<header><h1>Panel de avisos</h1><button id="salir" hidden>Salir</button></header>
+<main>
+<form id="entrar" hidden><p>Entrá con el mismo usuario de Mapadesvíos.</p><label for="mail">Correo</label><input id="mail" type="email" autocomplete="username" required><label for="clave">Contraseña</label><input id="clave" type="password" autocomplete="current-password" required><button>Entrar</button></form>
+<p id="msg" role="status"></p>
+<div id="panel" hidden><div class="barra"><button data-t="bus" aria-pressed="true">En los ómnibus</button><button data-t="calle" aria-pressed="false">En la calle</button>
+<select id="filtro" aria-label="Estado"><option value="abiertos">Sin resolver</option><option value="todos">Todos</option></select><input id="busca" type="search" placeholder="Coche o línea" aria-label="Buscar por coche o línea"><button id="csv" class="fin">Bajar planilla (CSV)</button></div><div id="lista"></div></div>
+</main>
+<script src="vendor/supabase.js"></script><script src="config.js"></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const BUS={suciedad:'Suciedad',asientos:'Asientos rotos',vidrios:'Vidrios o ventanas',puertas:'Puertas',rampa:'Rampa o piso bajo',aire:'Aire o calefacción',luces:'Luces',maquina:'Máquina de boletos',otro:'Otro problema'};
+const CALLE={corte:'Calle cortada',desvio:'Ómnibus desviando',siniestro:'Siniestro',obra:'Obra',evento:'Feria, marcha o evento',agua:'Calle inundada'};
+const EST={nuevo:'Nuevo',en_curso:'En curso',resuelto:'Resuelto',descartado:'Descartado'},EMP={10:'COETC',20:'COMESA',50:'CUTCSA',70:'UCOT'};
+const sb=supabase.createClient(CONFIG.supabase,CONFIG.clave);let tab='bus',filas=[],mail='';
+const f=t=>new Date(t).toLocaleString('es-UY',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
+const msg=t=>$('#msg').textContent=t;
+async function inicio(){const{data}=await sb.auth.getSession();mail=data.session?.user.email||'';$('#entrar').hidden=!!mail;$('#salir').hidden=!mail;$('#panel').hidden=true;if(!mail)return;
+ const r=await sb.rpc('es_editor');if(r.error)return msg('No pudimos comprobar tus permisos. Recargá la página.');if(!r.data)return msg('Tu usuario no está habilitado para ver este panel.');$('#panel').hidden=false;cargar()}
+async function cargar(){msg('Cargando…');const r=await sb.from(tab==='bus'?'pub_reportes_bus':'pub_avisos_calle').select('*').order('creado',{ascending:false}).limit(1000);
+ if(r.error)return msg('No pudimos traer los avisos: '+r.error.message);filas=r.data;msg('');pintar()}
+const foto=x=>x.foto?`<p><button data-foto="${x.id}">Ver foto</button> <button data-borrar="${x.id}">Borrar foto</button></p>`:'';
+const abierto=x=>tab==='bus'?['nuevo','en_curso'].includes(x.estado):!x.oculto&&new Date(x.vence)>new Date();
+const visibles=()=>{const q=$('#busca').value.trim().toUpperCase();return filas.filter(x=>($('#filtro').value==='todos'||abierto(x))&&(!q||(tab==='bus'?String(x.coche)===q||x.linea===q:x.lineas.includes(q))))};
+function pintar(){const mes=Date.now()-30*864e5,n={};if(tab==='bus')filas.forEach(x=>{if(new Date(x.creado)>mes&&x.estado!=='descartado')n[x.coche]=(n[x.coche]||0)+1});
+ const v=visibles();$('#lista').innerHTML=v.map(x=>tab==='bus'?`<article><div><strong>${x.coche}</strong><br><small>${x.linea?'Línea '+esc(x.linea):''}${EMP[x.empresa]?'<br>'+EMP[x.empresa]:''}</small></div><div><b>${x.problemas.map(p=>BUS[p]||esc(p)).join(', ')}</b>${n[x.coche]>1?` <span class="rep">${n[x.coche]} avisos en 30 días</span>`:''}${x.detalle?`<p>${esc(x.detalle)}</p>`:''}${foto(x)}<p class="sua">${f(x.creado)}${x.atendido_por?' · '+esc(x.atendido_por):''}</p></div><select data-id="${x.id}" aria-label="Estado del coche ${x.coche}">${Object.entries(EST).map(([k,t])=>`<option value="${k}"${k===x.estado?' selected':''}>${t}</option>`).join('')}</select></article>`
+ :`<article><div><b>${CALLE[x.tipo]}</b><br><small>${f(x.creado)}</small></div><div>${esc(x.lugar||'')} <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${+x.lat}&mlon=${+x.lng}#map=17/${+x.lat}/${+x.lng}">Ver lugar</a>${x.detalle?`<p>${esc(x.detalle)}</p>`:''}${foto(x)}<p class="sua">Sigue: ${x.confirma} · Ya no: ${x.niega} · ${x.oculto?'oculto':new Date(x.vence)>new Date()?'vence '+f(x.vence):'vencido'}${x.lineas.length?' · Líneas '+esc(x.lineas.join(', ')):''}</p></div><button data-oc="${x.id}">${x.oculto?'Volver a mostrar':'Ocultar'}</button></article>`).join('')||'<p>No hay avisos para mostrar.</p>'}
+async function cambiar(t,id,d){const r=await sb.from(t).update(d).eq('id',id).select();if(r.error||!r.data.length){msg('No se guardó el cambio. Probá de nuevo.')}else{Object.assign(filas.find(x=>x.id===id),r.data[0]);msg('')}pintar()}
+$('#lista').onchange=e=>e.target.dataset.id&&cambiar('pub_reportes_bus',e.target.dataset.id,{estado:e.target.value,atendido_por:mail});
+async function verFoto(b){const x=filas.find(q=>q.id===b.dataset.foto);const r=await sb.storage.from('pub-fotos').createSignedUrl(x.foto,120);if(r.error)return msg('Esa foto no llegó a subirse o ya se borró.');msg('');const i=new Image();i.src=r.data.signedUrl;i.alt='Foto del aviso';i.style.cssText='display:block;max-width:100%;max-height:420px;border-radius:10px;margin:8px 0';b.replaceWith(i)}
+async function borrarFoto(b){if(!b.dataset.seguro){b.dataset.seguro=1;b.textContent='¿Borrarla? Tocá de nuevo';return}const x=filas.find(q=>q.id===b.dataset.borrar),r=await sb.storage.from('pub-fotos').remove([x.foto]);if(r.error)return msg('No se pudo borrar la foto.');cambiar(tab==='bus'?'pub_reportes_bus':'pub_avisos_calle',x.id,{foto:null})}
+$('#lista').onclick=e=>{if(e.target.dataset.foto)return verFoto(e.target);if(e.target.dataset.borrar)return borrarFoto(e.target);const id=e.target.dataset.oc;id&&cambiar('pub_avisos_calle',id,{oculto:!filas.find(x=>x.id===id).oculto})};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));filas=[];cargar()});
+$('#filtro').onchange=$('#busca').oninput=pintar;
+$('#csv').onclick=()=>{const c=tab==='bus'?['creado','coche','linea','empresa','problemas','detalle','estado','atendido_por']:['creado','tipo','lugar','lineas','detalle','confirma','niega','lat','lng','oculto'];
+ const v=(x,k)=>{let s=k==='creado'?f(x[k]):k==='empresa'?EMP[x[k]]||'':Array.isArray(x[k])?x[k].join(', '):String(x[k]??'');if(/^[=+@]/.test(s)||(/^-/.test(s)&&isNaN(s)))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+[c.join(';'),...visibles().map(x=>c.map(k=>v(x,k)).join(';'))].join('\r\n')],{type:'text/csv'}));a.download='avisos-'+tab+'.csv';a.click()};
+$('#entrar').onsubmit=async e=>{e.preventDefault();msg('Entrando…');const r=await sb.auth.signInWithPassword({email:$('#mail').value.trim(),password:$('#clave').value});$('#clave').value='';if(r.error)return msg('Correo o contraseña incorrectos.');msg('');inicio()};
+$('#salir').onclick=async()=>{await sb.auth.signOut();filas=[];$('#lista').innerHTML='';msg('');inicio()};
+inicio();
+</script></body></html>

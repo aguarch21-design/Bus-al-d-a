@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="es-UY">
+<head>
+<meta charset="utf-8">
+<title>Bondi al Día</title>
+<meta name="claude:search" content="Mapa para celular de los ómnibus de Montevideo en tiempo real, con avisos de la gente. Se busca una línea, parada o coche, se ven cortes y desvíos, y se avisa de un corte en la calle o de un problema en el ómnibus, como suciedad o mal estado. Fondo azul con botón amarillo.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#003580">
+<meta name="description" content="Los ómnibus de Montevideo en tiempo real y los avisos de quienes viajan.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@88..100,400..800&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="mapa" aria-label="Mapa de ómnibus"></div>
+
+<header>
+  <form id="buscar" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input id="q" type="search" autocomplete="off" placeholder="Línea, parada o coche" aria-label="Buscar línea, parada o coche">
+    <button type="button" id="limpiar" hidden aria-label="Quitar la búsqueda">Quitar</button>
+  </form>
+  <div id="sugerencias" hidden></div>
+  <p id="estado" role="status"><i></i><span>Buscando ómnibus…</span></p>
+</header>
+
+<button id="ubicar" aria-label="Ir a mi ubicación"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+<div id="pin" hidden aria-hidden="true"><svg viewBox="0 0 40 52"><path d="M20 51C20 51 38 32 38 19A18 18 0 0 0 2 19C2 32 20 51 20 51Z"/><circle cx="20" cy="19" r="7"/></svg></div>
+
+<nav>
+  <button id="n-mapa" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
+  <button id="n-avisar">Avisar</button>
+  <button id="n-avisos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19zM12 10v4M12 17v.5"/></svg><span>Avisos</span></button>
+</nav>
+
+<section id="hoja" hidden tabindex="-1"></section>
+<section id="pedir" hidden aria-labelledby="pedir-t"><h2 id="pedir-t">¿Vemos los ómnibus cerca tuyo?</h2><p>Usamos tu ubicación solo para centrar el mapa y mostrarte los coches cercanos. No te seguimos.</p><button class="ir" id="ubi-si">Usar mi ubicación</button><button class="seg" id="ubi-no">Ahora no</button></section>
+<div id="toast" role="status"></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="base.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
