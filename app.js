@@ -297,8 +297,8 @@ const campoDetalle = t => `<label for="detalle">${t}</label><textarea class="cam
 /* ---------- fotos: se achican, pierden la ubicación y se revisan antes de salir del teléfono ---------- */
 let detector = null, turno = 0;
 const cargarDetector = () => detector ??= (async () => {
-  if (!window.faceapi) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'caras/face-api.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
-  const r = await fetch('caras/modelo.json'); if (!r.ok) throw new Error(r.status);
+  if (!window.faceapi) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'face-api.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  const r = await fetch('modelo.json'); if (!r.ok) throw new Error(r.status);
   const m = await r.json(), pesos = Uint8Array.from(atob(m.pesos), x => x.charCodeAt(0));
   faceapi.nets.tinyFaceDetector.loadFromWeightMap(faceapi.tf.io.decodeWeights(pesos.buffer, m.manifiesto.flatMap(g => g.weights)));
 })().catch(e => { detector = null; throw e; });

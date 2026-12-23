@@ -19,7 +19,7 @@ article{display:grid;grid-template-columns:130px 1fr auto;gap:6px 20px;padding:1
 <div id="panel" hidden><div class="barra"><button data-t="bus" aria-pressed="true">En los ómnibus</button><button data-t="calle" aria-pressed="false">En la calle</button>
 <select id="filtro" aria-label="Estado"><option value="abiertos">Sin resolver</option><option value="todos">Todos</option></select><input id="busca" type="search" placeholder="Coche o línea" aria-label="Buscar por coche o línea"><button id="csv" class="fin">Bajar planilla (CSV)</button></div><div id="lista"></div></div>
 </main>
-<script src="vendor/supabase.js"></script><script src="config.js"></script>
+<script src="supabase.js"></script><script src="config.js"></script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
