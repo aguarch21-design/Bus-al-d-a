@@ -109,7 +109,7 @@ function busesDemo() {
     const x = (d.ini + T * d.v) % d.ac.at(-1); let i = 1; while (d.ac[i] < x) i++;
     const k = (x - d.ac[i-1]) / ((d.ac[i] - d.ac[i-1]) || 1), a = d.t[i-1], b = d.t[i];
     const st = BASE.lineas[d.linea]['AB'.split('').filter(q => BASE.lineas[d.linea][q])[d.s]][1];
-    return {coche: d.coche, linea: d.linea, empresa: null, emp: BASE.lineas[d.linea].e, sentido: 'AB'.split('').filter(q => BASE.lineas[d.linea][q])[d.s], ll: [a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k], edad: 8, dest: PARADA.get(st.at(-1))?.nom};
+    return {id: '0-' + d.coche, coche: d.coche, linea: d.linea, empresa: null, emp: BASE.lineas[d.linea].e, sentido: 'AB'.split('').filter(q => BASE.lineas[d.linea][q])[d.s], ll: [a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k], edad: 8, dest: PARADA.get(st.at(-1))?.nom};
   });
 }
 const titulo = s => s.toLowerCase().replace(/(^|[\s.(-])([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|Los|Y|E)(?= )/g, m => m.toLowerCase());
@@ -121,27 +121,28 @@ async function traerBuses() {
     const d = await r.json();
     buses = (d.features || []).filter(f => f.geometry?.coordinates?.length > 1 && f.properties?.codigoBus && !(f.properties.frecuencia > 9e5)).map(f => {
       const p = f.properties, [o, a] = f.geometry.coordinates;
-      return {coche: +p.codigoBus, linea: String(p.linea ?? '').trim(), empresa: +p.codigoEmpresa || null, emp: EMPRESAS[p.codigoEmpresa] || '', variante: p.variante, ll: [a, o], edad: (p.frecuencia ?? 0) / 1000, dest: p.destinoDesc ? titulo(p.destinoDesc) : PARADA.get(BASE.destinos[p.variante])?.nom};
+      return {id: `${+p.codigoEmpresa || 0}-${p.codigoBus}`, coche: +p.codigoBus, linea: String(p.linea ?? '').trim(), empresa: +p.codigoEmpresa || null, emp: EMPRESAS[p.codigoEmpresa] || '', variante: p.variante, ll: [a, o], edad: (p.frecuencia ?? 0) / 1000, dest: p.destinoDesc ? titulo(p.destinoDesc) : PARADA.get(BASE.destinos[p.variante])?.nom};
     });
+    const unicos = new Map; for (const b of buses) if (!(unicos.get(b.id)?.edad <= b.edad)) unicos.set(b.id, b); buses = [...unicos.values()];
     ultima = Date.now(); falla = false; Tiempos.actualizar(buses);
   } catch { falla = true; }
   refrescarTiempos();
   pintarBuses();
 }
-const pasa = b => !filtro || (filtro.tipo === 'linea' ? b.linea === filtro.linea : filtro.tipo === 'coche' ? b.coche === filtro.coche : filtro.lineas.has(b.linea));
+const pasa = b => !filtro || (filtro.tipo === 'linea' ? b.linea === filtro.linea : true);
 const marcas = new Map; let busSel = null;
 function pintarBuses() {
   const v = mapa.getBounds().pad(.15), vis = buses.filter(b => pasa(b) && v.contains(b.ll)), puntos = vis.length > 140;
   const quedan = new Set;
   for (const b of vis) {
-    const sel = b.coche === busSel, k = b.coche + (puntos && !sel ? 'p' : 'i'); quedan.add(k);
+    const sel = b.id === busSel, k = b.id + (puntos && !sel ? 'p' : 'i'); quedan.add(k);
     let m = marcas.get(k);
     const firma = b.linea + sel + (b.edad > 180);
     if (m && m.firma !== firma) { gBus.removeLayer(m); m = null; }
     if (!m) {
       m = puntos && !sel ? L.circleMarker(b.ll, {renderer: lienzo, radius: 5, color: color('--tierra'), weight: 1.5, fillColor: color('--bus'), fillOpacity: 1})
         : L.marker(b.ll, {icon: icono('bus' + (sel ? ' sel' : '') + (b.edad > 180 ? ' viejo' : ''), esc(b.linea || '?')), title: `Línea ${b.linea}, coche ${b.coche}`, zIndexOffset: sel ? 900 : 0});
-      m.on('click', () => verBus(b.coche)); m.firma = firma; m.addTo(gBus); marcas.set(k, m);
+      m.on('click', () => verBus(b.id)); m.firma = firma; m.addTo(gBus); marcas.set(k, m);
     } else m.setLatLng(b.ll);
   }
   for (const [k, m] of marcas) if (!quedan.has(k)) { gBus.removeLayer(m); marcas.delete(k); }
@@ -154,6 +155,13 @@ function pintarEstado() {
   e.lastElementChild.textContent = DEMO ? `Ómnibus de ejemplo · ${que}`
     : falla ? (ultima ? `Sin conexión con los ómnibus · última posición hace ${s < 90 ? s + ' s' : Math.round(s/60) + ' min'}` : 'No pudimos traer los ómnibus. Reintentando…')
     : ultima ? `En vivo · ${que}` : 'Buscando ómnibus…';
+}
+
+/* ---------- diagnóstico: abrir el link con ?diag al final ---------- */
+function diagnostico() {
+  if (!location.search.includes('diag')) return;
+  let e = $('#diag'); if (!e) { e = document.createElement('pre'); e.id = 'diag'; document.body.append(e); }
+  e.textContent = Tiempos.diagnostico(buses);
 }
 
 /* ---------- avisos ---------- */
@@ -239,13 +247,13 @@ function abrir(nombre, titulo, sub, cuerpo, baja) {
 function cerrar() { vista = null; hoja.hidden = true; $('#pin').hidden = true; busSel = null; $('#n-mapa').setAttribute('aria-current', 'page'); $('#n-avisos').removeAttribute('aria-current'); pintarBuses(); }
 const chipsLineas = ls => `<div class="chips">${ls.slice(0, 24).map(l => `<span class="tag">${esc(l)}</span>`).join('')}${ls.length > 24 ? `<span class="tag">y ${ls.length - 24} más</span>` : ''}</div>`;
 
-function verBus(coche) {
-  const b = buses.find(x => x.coche === coche); if (!b) return;
-  busSel = coche;
+function verBus(id) { // id = empresa-coche: el número de coche se repite entre empresas
+  const b = buses.find(x => x.id === id); if (!b) return;
+  busSel = id;
   abrir('bus', `Línea ${esc(b.linea)}`, `Coche ${b.coche}${b.emp ? ' · ' + esc(b.emp) : ''}${b.dest ? `<br>Hacia ${esc(b.dest)}` : ''}`,
     `<p class="nota">${esc(lugar(b.ll))}${b.edad > 180 ? ` · posición de hace ${Math.round(b.edad/60)} min` : ''}</p>
      <h3>Próximas paradas</h3><div id="tiempos"></div>
-     <button class="ir" data-problema="${b.coche}">Avisar un problema en este coche</button>
+     <button class="ir" data-problema="${b.id}">Avisar un problema en este coche</button>
      ${BASE.lineas[b.linea] ? `<button class="seg" data-linea="${esc(b.linea)}">Ver toda la línea ${esc(b.linea)}</button>` : ''}`, true);
   mapa.panTo([b.ll[0] - (hoja.offsetHeight / 2) * metrosPx() / 111000, b.ll[1]]); pintarBuses(); masParadas = false; refrescarTiempos();
 }
@@ -259,13 +267,14 @@ function verParada(id) {
 let paradaSel = null, masParadas = false;
 const NOTA = '<p class="nota">Tiempos aproximados, según cómo viene circulando el tránsito.</p>';
 function refrescarTiempos() {
+  diagnostico();
   const c = document.getElementById('tiempos'); if (!c) return; let h = '';
   const min = (s, salir) => salir ? '<b>Sin salir</b>' : `<b${s < 75 ? ' class="ya"' : ''}>${textoMin(s)}</b>`;
   if (vista === 'parada') {
     const cuenta = {}, l = Tiempos.enParada(paradaSel, buses).filter(x => (cuenta[x.b.linea] = (cuenta[x.b.linea] || 0) + 1) <= 2).slice(0, 12);
-    h = l.map(x => `<button class="llega" data-coche="${x.b.coche}"><span class="chapa">${esc(x.b.linea)}</span><span>${x.b.dest ? 'Hacia ' + esc(x.b.dest) : 'Coche ' + x.b.coche}<small>${dist(x.m)}</small></span>${min(x.seg, x.porSalir)}</button>`).join('') + (l.length ? NOTA : `<p class="nota">${falla ? 'Ahora no podemos ver los ómnibus.' : 'No vemos ningún ómnibus en camino a esta parada.'}</p>`);
+    h = l.map(x => `<button class="llega" data-coche="${x.b.id}"><span class="chapa">${esc(x.b.linea)}</span><span>${x.b.dest ? 'Hacia ' + esc(x.b.dest) : 'Coche ' + x.b.coche}<small>${dist(x.m)}</small></span>${min(x.seg, x.porSalir)}</button>`).join('') + (l.length ? NOTA : `<p class="nota">${falla ? 'Ahora no podemos ver los ómnibus.' : 'No vemos ningún ómnibus en camino a esta parada.'}</p>`);
   } else if (vista === 'bus') {
-    const b = buses.find(x => x.coche === busSel), r = b && Tiempos.delCoche(b);
+    const b = buses.find(x => x.id === busSel), r = b && Tiempos.delCoche(b);
     if (!r) h = `<p class="nota">${b ? 'Todavía no sabemos hacia dónde va este coche. Esperá unos segundos; si está desviando, no podemos calcularlo.' : 'Este coche dejó de transmitir.'}</p>`;
     else if (!r.paradas.length) h = '<p class="nota">Está terminando el recorrido.</p>';
     else h = (r.porSalir ? '<p class="nota">Todavía no salió. Los tiempos cuentan desde que arranque.</p>' : '') + r.paradas.slice(0, masParadas ? 200 : 4).map(p => `<button class="llega" data-parada="${p.id}"><span hidden></span><span>${esc(PARADA.get(p.id).nom)}</span>${min(p.seg)}</button>`).join('')
@@ -370,12 +379,12 @@ async function subirFoto(id) {
 function hojaElegirBus() {
   const c = yo || [mapa.getCenter().lat, mapa.getCenter().lng];
   const cerca = buses.map(b => [metros(b.ll, c), b]).sort((a, b) => a[0] - b[0]).slice(0, 6);
-  abrir('elegir', '¿En qué coche?', yo ? 'Los más cercanos a vos ahora' : 'Los más cercanos al centro del mapa', `${cerca.map(([d, b]) => `<button class="fila" style="padding-inline:0" data-problema="${b.coche}"><span class="chapa" style="flex:none">${esc(b.linea)}</span><span>Coche ${b.coche}<small>${b.dest ? 'Hacia ' + esc(b.dest) + ' · ' : ''}${dist(d)}</small></span></button>`).join('') || '<p class="nota">No hay ómnibus en el mapa ahora.</p>'}
-    <form id="fcoche"><label for="coche">O escribí el número de coche</label><input class="campo" id="coche" inputmode="numeric" maxlength="5" placeholder="Está adentro y afuera del ómnibus"><button class="seg">Seguir</button><p class="error" hidden></p></form>`);
+  abrir('elegir', '¿En qué coche?', yo ? 'Los más cercanos a vos ahora' : 'Los más cercanos al centro del mapa', `${cerca.map(([d, b]) => `<button class="fila" style="padding-inline:0" data-problema="${b.id}"><span class="chapa" style="flex:none">${esc(b.linea)}</span><span>Coche ${b.coche}<small>${b.dest ? 'Hacia ' + esc(b.dest) + ' · ' : ''}${dist(d)}</small></span></button>`).join('') || '<p class="nota">No hay ómnibus en el mapa ahora.</p>'}
+    <form id="fcoche"><label for="coche">O escribí el número de coche</label><input class="campo" id="coche" inputmode="numeric" maxlength="5" placeholder="Está adentro y afuera del ómnibus"><label for="empresa">Empresa</label><select class="campo" id="empresa"><option value="">No sé</option>${Object.entries(EMPRESAS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="seg">Seguir</button><p class="error" hidden></p></form>`);
 }
-function hojaProblema(coche) {
-  const b = buses.find(x => x.coche === coche); av = {coche, linea: b?.linea || null, empresa: b?.empresa || null, ll: b?.ll || null, prob: new Set};
-  abrir('problema', '¿Qué tiene?', `Coche ${coche}${b ? ` · Línea ${esc(b.linea)}` : ''}`, `<div class="dos">${Object.entries(BUS).map(([k, t]) => `<button class="op" data-prob="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+function hojaProblema(id) {
+  const b = buses.find(x => x.id === id), [e, coche] = id.split('-').map(Number); av = {coche, linea: b?.linea || null, empresa: b?.empresa || e || null, ll: b?.ll || null, prob: new Set};
+  abrir('problema', '¿Qué tiene?', `Coche ${coche}${EMPRESAS[av.empresa] ? ' · ' + EMPRESAS[av.empresa] : ''}${b ? ` · Línea ${esc(b.linea)}` : ''}`, `<div class="dos">${Object.entries(BUS).map(([k, t]) => `<button class="op" data-prob="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
     ${campoDetalle('Contanos un poco más (opcional)')}<button class="ir" data-enviar="bus" disabled>Enviar aviso</button><p class="error" hidden></p>`);
 }
 async function enviar(que, bt) {
@@ -418,9 +427,9 @@ hoja.addEventListener('click', async e => {
   else if ('sinfoto' in d) { av.foto = null; turno++; $('#archivo').value = ''; $('#foto').innerHTML = '<label class="seg boton" for="archivo">Agregar foto</label>'; }
   else if (d.enviar) enviar(d.enviar, b);
   else if ('mas' in d) { masParadas = true; refrescarTiempos(); }
-  else if (d.coche) { const b = buses.find(x => x.coche === +d.coche); if (b) { mapa.setView(b.ll, 16, {animate: false}); verBus(b.coche); } }
+  else if (d.coche) { const b = buses.find(x => x.id === d.coche); if (b) { mapa.setView(b.ll, 16, {animate: false}); verBus(b.id); } }
   else if (d.parada) { mapa.setView(PARADA.get(+d.parada).ll, 17, {animate: false}); verParada(+d.parada); }
-  else if (d.problema) hojaProblema(+d.problema);
+  else if (d.problema) hojaProblema(d.problema);
   else if (d.linea) verLinea(d.linea);
   else if (d.ver) { const a = avisos.find(x => x.id === d.ver), o = oficiales.find(x => 'of' + x.id === d.ver); cerrar();
     if (a) mapa.setView([a.lat, a.lng], 16);
@@ -435,7 +444,9 @@ hoja.addEventListener('change', e => { if (e.target.id === 'archivo' && e.target
 hoja.addEventListener('submit', e => {
   e.preventDefault(); const n = +$('#coche').value.trim(), er = hoja.querySelector('.error');
   if (!Number.isInteger(n) || n < 1) { er.textContent = 'Escribí el número de coche, solo con cifras.'; er.hidden = false; return; }
-  hojaProblema(n);
+  const emp = $('#empresa').value, mismos = buses.filter(b => b.coche === n && (!emp || b.empresa === +emp));
+  if (!emp && mismos.length > 1) { er.textContent = `Hay más de un coche ${n}: ${mismos.map(b => b.emp).join(' y ')}. Elegí la empresa.`; er.hidden = false; return; }
+  hojaProblema(mismos.length ? mismos[0].id : `${emp || 0}-${n}`);
 });
 $('#n-mapa').onclick = cerrar; $('#n-avisos').onclick = () => hojaAvisos(); $('#n-avisar').onclick = hojaAvisar; $('#ubicar').onclick = () => ubicar();
 $('#limpiar').onclick = quitarFiltro;
@@ -444,14 +455,14 @@ let resultados = [];
 $('#q').oninput = () => {
   const t = plano($('#q').value.trim()).replace(/^linea\s+/, ''), c = $('#sugerencias'); $('#limpiar').hidden = !t; if (!t) return quitarFiltro();
   const ls = TODAS.filter(l => plano(l).startsWith(t)).slice(0, 6).map(l => ({l, h: `<span class="chapa" style="flex:none">${esc(l)}</span><span>${esc(BASE.lineas[l].n)}<small>${esc(BASE.lineas[l].e)}</small></span>`}));
-  const cs = /^\d{2,}$/.test(t) ? buses.filter(b => String(b.coche).startsWith(t)).slice(0, 3).map(b => ({c: b.coche, h: `<span class="chapa gris" style="flex:none">${b.coche}</span><span>Coche en la línea ${esc(b.linea)}</span>`})) : [];
+  const cs = /^\d{2,}$/.test(t) ? buses.filter(b => String(b.coche).startsWith(t)).slice(0, 3).map(b => ({c: b.id, h: `<span class="chapa gris" style="flex:none">${b.coche}</span><span>Coche en la línea ${esc(b.linea)}<small>${esc(b.emp)}</small></span>`})) : [];
   const pal = t.split(/\s+/), ps = t.length > 2 ? [...PARADA.values()].filter(p => String(p.id) === t || pal.every(w => plano(p.nom).includes(w))).slice(0, 6).map(p => ({p: p.id, h: `<span>${esc(p.nom)}<small>Parada ${p.id}</small></span>`})) : [];
   resultados = [...ls, ...cs, ...ps];
   c.innerHTML = resultados.map((r, i) => `<button class="fila" type="button" data-i="${i}">${r.h}</button>`).join('') || '<p style="margin:0;padding:16px">No encontramos nada con ese nombre.</p>'; c.hidden = false;
 };
 function elegir(r) {
   if (!r) return; if (r.l) return verLinea(r.l); $('#sugerencias').hidden = true; $('#q').blur();
-  if (r.c) { const b = buses.find(x => x.coche === r.c); if (b) { mapa.setView(b.ll, 16, {animate: false}); verBus(r.c); } }
+  if (r.c) { const b = buses.find(x => x.id === r.c); if (b) { mapa.setView(b.ll, 16, {animate: false}); verBus(r.c); } }
   else { mapa.setView(PARADA.get(r.p).ll, 17, {animate: false}); verParada(r.p); }
 }
 $('#sugerencias').onclick = e => elegir(resultados[e.target.closest('[data-i]')?.dataset.i]);

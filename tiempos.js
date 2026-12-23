@@ -41,8 +41,8 @@ const Tiempos = (() => {
     red.d *= .9; red.t *= .9; red.d += VEL * 60; red.t += 60;
     porLinea.forEach(x => { x.d *= .97; x.t *= .97; });
     for (const b of buses) {
-      vistos.add(b.coche);
-      const t = ahora - b.edad, h = hist.get(b.coche), cs = candidatos(b), firma = b.linea + cs.join();
+      vistos.add(b.id);
+      const t = ahora - b.edad, h = hist.get(b.id), cs = candidatos(b), firma = b.linea + cs.join();
       if (h && h.firma === firma && t - h.t < 4) continue; // es la misma señal de antes
       const mismo = h && h.firma === firma && t - h.t < 300, n = {firma, t, s: {}, av: {}, quieto: 0};
       for (const k of cs) {
@@ -58,7 +58,7 @@ const Tiempos = (() => {
           const L = porLinea.get(b.linea) || {d: 0, t: 0}, m = Math.max(0, ds); L.d += m; L.t += dt; porLinea.set(b.linea, L); red.d += m; red.t += dt;
         }
       }
-      hist.set(b.coche, n);
+      hist.set(b.id, n);
     }
     for (const c of hist.keys()) if (!vistos.has(c)) hist.delete(c);
   }
@@ -66,7 +66,7 @@ const Tiempos = (() => {
     const v = cs.filter(k => h.s[k] != null);
     if (cs.length === 1) return v[0] || null;
     const a = v.sort((x, y) => h.av[y] - h.av[x]);
-    return a.length && h.av[a[0]] > 80 && (a.length < 2 || h.av[a[0]] - h.av[a[1]] > 80) ? a[0] : null;
+    return a.length && h.av[a[0]] > 50 && (a.length < 2 || h.av[a[0]] - h.av[a[1]] > 50) ? a[0] : null;
   }
   function velocidad(linea) {
     const g = red.d / red.t, L = porLinea.get(linea) || {d: 0, t: 0};
@@ -74,7 +74,7 @@ const Tiempos = (() => {
   }
   /* Paradas que le quedan a un coche: [{id, seg, m}], o null si no se puede saber */
   function delCoche(b) {
-    const h = hist.get(b.coche); if (!h) return null;
+    const h = hist.get(b.id); if (!h) return null;
     const k = elegido(h, candidatos(b)); if (!k) return null;
     const c = camino(k), s0 = h.s[k], v = velocidad(b.linea), pasado = Math.min(120, Date.now() / 1000 - h.t);
     return {porSalir: s0 < 150 && h.av[k] < 60, paradas: c.id.map((id, i) => ({id, m: c.s[i] - s0, seg: Math.max(0, (c.s[i] - s0) / v - pasado)})).filter(x => x.m > 15)};
@@ -84,6 +84,17 @@ const Tiempos = (() => {
     for (const b of buses) { if (b.edad > 300) continue; const r = delCoche(b), p = r?.paradas.find(x => x.id === id); if (p && p.seg < 5400) out.push({b, ...p, porSalir: r.porSalir}); }
     return out.sort((x, y) => x.porSalir - y.porSalir || x.seg - y.seg);
   }
-  return {actualizar, delCoche, enParada, velocidad, olvidar: () => { caminos.clear(); hist.clear(); }};
+  const nombreVar = v => window.VARIANTES_OK ? VARIANTES.v[v]?.[0] || 'no está' : '-';
+  function diagnostico(buses) {
+    const n = {conocido: 0, tiempo: 0, viejo: 0, urbanas: 0}, mal = [];
+    for (const b of buses) {
+      if (!BASE.lineas[b.linea]) continue; n.urbanas++;
+      const con = window.VARIANTES_OK && VARIANTES.v[b.variante]?.[0] === b.linea, r = delCoche(b);
+      n.conocido += +!!con; n.tiempo += +!!r; n.viejo += +(b.edad > 300);
+      if (!r && mal.length < 6) mal.push(`${b.linea} coche ${b.id} var ${b.variante} (${nombreVar(b.variante)}) edad ${Math.round(b.edad)}s ${b.ll.map(x => x.toFixed(4))}`);
+    }
+    return `Coches: ${buses.length} · de líneas urbanas: ${n.urbanas}\nRecorrido conocido: ${n.conocido} · con tiempos: ${n.tiempo}\nSeñal vieja: ${n.viejo} · tabla de recorridos: ${window.VARIANTES_OK ? 'sí' : 'NO'} · vel. ${(red.d / red.t * 3.6).toFixed(1)} km/h\nSin tiempos, por ejemplo:\n${mal.join('\n')}`;
+  }
+  return {diagnostico, actualizar, delCoche, enParada, velocidad, olvidar: () => { caminos.clear(); hist.clear(); }};
 })();
 const textoMin = s => s < 75 ? 'Llegando' : `${Math.round(s / 60)} min`;
