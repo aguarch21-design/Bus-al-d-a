@@ -5,5 +5,6 @@ const CONFIG = {
   supabase: 'https://vxwjxygjdirzxykefzaw.supabase.co',
   clave: 'sb_publishable_M7E5CM1w-VaSXQk9SegSEg_kASWuVEO',  // clave pública, puede estar a la vista
   cadaSeg: 20,             // cada cuánto se actualizan los ómnibus
-  mosaicos: ''             // opcional: URL de un mapa de fondo, ej. 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+  // Mapa de fondo. Si la red lo bloquea (como en la oficina), la app usa su propio dibujo de calles.
+  mosaicos: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 };

@@ -56,21 +56,27 @@ const dist = m => m < 950 ? `a ${Math.max(10, Math.round(m/10)*10)} m` : `a ${(m
 const lienzo = L.canvas({padding: .3}), dibujoCalles = L.svg({padding: .3, pane: 'tilePane'}); // las calles en SVG: el teléfono no las borra al pasar a otra app
 const mapa = L.map('mapa', {zoomControl: false, minZoom: 11, maxZoom: 18, preferCanvas: true, maxBounds: [[-35.0, -56.5], [-34.66, -55.95]], maxBoundsViscosity: .8}).setView([-34.8985, -56.1735], 14);
 mapa.attributionControl.setPrefix('Mapa: Leaflet').setPosition('bottomright');
-if (CONFIG.mosaicos) L.tileLayer(CONFIG.mosaicos, {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(mapa);
+let conFondo = false; // recién se saca el dibujo propio cuando el mapa de fondo cargó de verdad
+if (CONFIG.mosaicos) {
+  let fallas = 0; const fondo = L.tileLayer(CONFIG.mosaicos, {maxZoom: 19, className: 'mosaico', referrerPolicy: 'strict-origin-when-cross-origin', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});
+  const cambiar = si => { if (conFondo !== si) { conFondo = si; pintarRed(); pintarFijos(); } };
+  fondo.on('tileload', () => { fallas = 0; cambiar(true); }).on('tileerror', () => { if (++fallas > 5) cambiar(false); });
+  setTimeout(() => fondo.addTo(mapa));
+}
 mapa.createPane('rotulos').style.cssText = 'z-index:450;pointer-events:none';
 const RED = BASE.red.map(decod);
 const color = v => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
 let capaRed, gRot = L.layerGroup().addTo(mapa), gRec = L.layerGroup().addTo(mapa), gPar = L.layerGroup().addTo(mapa), gAvi = L.layerGroup().addTo(mapa), gBus = L.layerGroup().addTo(mapa), gYo = L.layerGroup().addTo(mapa);
 const anchoCalle = () => ({11:1.8, 12:2.2, 13:3, 14:4.5, 15:8, 16:13, 17:18, 18:24})[mapa.getZoom()] || 3;
 function pintarRed() {
-  capaRed?.remove(); if (CONFIG.mosaicos) return;
+  capaRed?.remove(); if (conFondo) return;
   capaRed = L.polyline(RED, {renderer: dibujoCalles, color: color('--calle'), weight: anchoCalle(), interactive: false, lineCap: 'round'}).addTo(mapa);
 }
 const icono = (clase, html, a) => L.divIcon({className: clase, iconSize: [0, 0], html: `<span${a ? ` style="--a:${a}deg"` : ''}>${html}</span>`});
 function pintarFijos() {
   gRot.clearLayers(); gPar.clearLayers();
   const z = mapa.getZoom(), v = mapa.getBounds().pad(.1);
-  if (!CONFIG.mosaicos && z >= 13) {
+  if (!conFondo && z >= 13) {
     const puestos = [];
     for (const [n, a, o, ang] of BASE.calles) {
       const ll = [a/1e5, o/1e5]; if (!v.contains(ll)) continue;
@@ -82,7 +88,7 @@ function pintarFijos() {
     }
   }
   const sel = filtro?.tipo === 'linea' ? filtro.linea : null;
-  if (z >= 16 || (sel && z >= 14)) for (const p of PARADA.values()) if (v.contains(p.ll) && (!sel || p.lineas.has(sel)))
+  if (z >= 15 || (sel && z >= 14)) for (const p of PARADA.values()) if (v.contains(p.ll) && (!sel || p.lineas.has(sel)))
     L.circleMarker(p.ll, {renderer: lienzo, radius: z >= 16 ? 7 : 5, color: color('--azul'), weight: 2.5, fillColor: '#fff', fillOpacity: 1}).on('click', () => verParada(p.id)).addTo(gPar);
 }
 
@@ -103,21 +109,23 @@ function busesDemo() {
     const x = (d.ini + T * d.v) % d.ac.at(-1); let i = 1; while (d.ac[i] < x) i++;
     const k = (x - d.ac[i-1]) / ((d.ac[i] - d.ac[i-1]) || 1), a = d.t[i-1], b = d.t[i];
     const st = BASE.lineas[d.linea]['AB'.split('').filter(q => BASE.lineas[d.linea][q])[d.s]][1];
-    return {coche: d.coche, linea: d.linea, empresa: null, emp: BASE.lineas[d.linea].e, ll: [a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k], edad: 8, dest: PARADA.get(st.at(-1))?.nom};
+    return {coche: d.coche, linea: d.linea, empresa: null, emp: BASE.lineas[d.linea].e, sentido: 'AB'.split('').filter(q => BASE.lineas[d.linea][q])[d.s], ll: [a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k], edad: 8, dest: PARADA.get(st.at(-1))?.nom};
   });
 }
+const titulo = s => s.toLowerCase().replace(/(^|[\s.(-])([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|Los|Y|E)(?= )/g, m => m.toLowerCase());
 async function traerBuses() {
-  if (DEMO) { buses = busesDemo(); ultima = Date.now(); return pintarBuses(); }
+  if (DEMO) { buses = busesDemo(); ultima = Date.now(); Tiempos.actualizar(buses); refrescarTiempos(); return pintarBuses(); }
   try {
     const r = await fetch(CONFIG.buses, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', signal: AbortSignal.timeout?.(15000)});
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     buses = (d.features || []).filter(f => f.geometry?.coordinates?.length > 1 && f.properties?.codigoBus && !(f.properties.frecuencia > 9e5)).map(f => {
       const p = f.properties, [o, a] = f.geometry.coordinates;
-      return {coche: +p.codigoBus, linea: String(p.linea ?? '').trim(), empresa: +p.empresa || null, emp: EMPRESAS[p.empresa] || '', ll: [a, o], edad: (p.frecuencia ?? 0) / 1000, dest: PARADA.get(BASE.destinos[p.variante])?.nom};
+      return {coche: +p.codigoBus, linea: String(p.linea ?? '').trim(), empresa: +p.codigoEmpresa || null, emp: EMPRESAS[p.codigoEmpresa] || '', variante: p.variante, ll: [a, o], edad: (p.frecuencia ?? 0) / 1000, dest: p.destinoDesc ? titulo(p.destinoDesc) : PARADA.get(BASE.destinos[p.variante])?.nom};
     });
-    ultima = Date.now(); falla = false;
+    ultima = Date.now(); falla = false; Tiempos.actualizar(buses);
   } catch { falla = true; }
+  refrescarTiempos();
   pintarBuses();
 }
 const pasa = b => !filtro || (filtro.tipo === 'linea' ? b.linea === filtro.linea : filtro.tipo === 'coche' ? b.coche === filtro.coche : filtro.lineas.has(b.linea));
@@ -236,14 +244,39 @@ function verBus(coche) {
   busSel = coche;
   abrir('bus', `Línea ${esc(b.linea)}`, `Coche ${b.coche}${b.emp ? ' · ' + esc(b.emp) : ''}${b.dest ? `<br>Hacia ${esc(b.dest)}` : ''}`,
     `<p class="nota">${esc(lugar(b.ll))}${b.edad > 180 ? ` · posición de hace ${Math.round(b.edad/60)} min` : ''}</p>
+     <h3>Próximas paradas</h3><div id="tiempos"></div>
      <button class="ir" data-problema="${b.coche}">Avisar un problema en este coche</button>
      ${BASE.lineas[b.linea] ? `<button class="seg" data-linea="${esc(b.linea)}">Ver toda la línea ${esc(b.linea)}</button>` : ''}`, true);
-  mapa.panTo([b.ll[0] - (hoja.offsetHeight / 2) * metrosPx() / 111000, b.ll[1]]); pintarBuses();
+  mapa.panTo([b.ll[0] - (hoja.offsetHeight / 2) * metrosPx() / 111000, b.ll[1]]); pintarBuses(); masParadas = false; refrescarTiempos();
 }
 const metrosPx = () => 156543 * Math.cos(34.9 * Math.PI / 180) / 2 ** mapa.getZoom();
 function verParada(id) {
   const p = PARADA.get(id), ls = [...p.lineas].sort(orden);
-  abrir('parada', esc(p.nom), `Parada ${p.id}`, `<h3>Líneas que pasan</h3><div class="chips">${ls.map(l => `<button class="chip" data-linea="${esc(l)}">${esc(l)}</button>`).join('') || '<p class="nota">Sin líneas urbanas en el recorrido principal.</p>'}</div>`, true);
+  abrir('parada', esc(p.nom), `Parada ${p.id}`, `<h3>Próximos ómnibus</h3><div id="tiempos"></div><h3>Líneas que pasan</h3><div class="chips">${ls.map(l => `<button class="chip" data-linea="${esc(l)}">${esc(l)}</button>`).join('') || '<p class="nota">Sin líneas urbanas en el recorrido principal.</p>'}</div>`, true);
+  paradaSel = id; refrescarTiempos();
+}
+/* ---------- tiempos de llegada: se actualizan solos mientras la hoja está abierta ---------- */
+let paradaSel = null, masParadas = false;
+const NOTA = '<p class="nota">Tiempos aproximados, según cómo viene circulando el tránsito.</p>';
+function refrescarTiempos() {
+  const c = document.getElementById('tiempos'); if (!c) return; let h = '';
+  const min = (s, salir) => salir ? '<b>Sin salir</b>' : `<b${s < 75 ? ' class="ya"' : ''}>${textoMin(s)}</b>`;
+  if (vista === 'parada') {
+    const cuenta = {}, l = Tiempos.enParada(paradaSel, buses).filter(x => (cuenta[x.b.linea] = (cuenta[x.b.linea] || 0) + 1) <= 2).slice(0, 12);
+    h = l.map(x => `<button class="llega" data-coche="${x.b.coche}"><span class="chapa">${esc(x.b.linea)}</span><span>${x.b.dest ? 'Hacia ' + esc(x.b.dest) : 'Coche ' + x.b.coche}<small>${dist(x.m)}</small></span>${min(x.seg, x.porSalir)}</button>`).join('') + (l.length ? NOTA : `<p class="nota">${falla ? 'Ahora no podemos ver los ómnibus.' : 'No vemos ningún ómnibus en camino a esta parada.'}</p>`);
+  } else if (vista === 'bus') {
+    const b = buses.find(x => x.coche === busSel), r = b && Tiempos.delCoche(b);
+    if (!r) h = `<p class="nota">${b ? 'Todavía no sabemos hacia dónde va este coche. Esperá unos segundos; si está desviando, no podemos calcularlo.' : 'Este coche dejó de transmitir.'}</p>`;
+    else if (!r.paradas.length) h = '<p class="nota">Está terminando el recorrido.</p>';
+    else h = (r.porSalir ? '<p class="nota">Todavía no salió. Los tiempos cuentan desde que arranque.</p>' : '') + r.paradas.slice(0, masParadas ? 200 : 4).map(p => `<button class="llega" data-parada="${p.id}"><span hidden></span><span>${esc(PARADA.get(p.id).nom)}</span>${min(p.seg)}</button>`).join('')
+      + (!masParadas && r.paradas.length > 4 ? `<button class="seg" data-mas>Ver las ${r.paradas.length} paradas que le quedan</button>` : '') + NOTA;
+  }
+  if (c.innerHTML !== h) c.innerHTML = h;
+}
+function variantesListas() {
+  for (const p of VARIANTES.extra) if (!PARADA.has(p[0])) PARADA.set(p[0], {id: p[0], nom: p[1], ll: [p[2]/1e5, p[3]/1e5], lineas: new Set});
+  for (const k in VARIANTES.v) for (const id of VARIANTES.v[k][2]) PARADA.get(id)?.lineas.add(VARIANTES.v[k][0]);
+  window.VARIANTES_OK = true; Tiempos.olvidar(); Tiempos.actualizar(buses); pintarFijos(); refrescarTiempos();
 }
 function verLinea(l) {
   filtro = {tipo: 'linea', linea: l}; $('#q').value = 'Línea ' + l; $('#limpiar').hidden = false; $('#sugerencias').hidden = true; $('#q').blur(); cerrar();
@@ -384,6 +417,9 @@ hoja.addEventListener('click', async e => {
   else if (d.prob) { const on = !av.prob.delete(d.prob); if (on) av.prob.add(d.prob); b.setAttribute('aria-pressed', on); listo(); }
   else if ('sinfoto' in d) { av.foto = null; turno++; $('#archivo').value = ''; $('#foto').innerHTML = '<label class="seg boton" for="archivo">Agregar foto</label>'; }
   else if (d.enviar) enviar(d.enviar, b);
+  else if ('mas' in d) { masParadas = true; refrescarTiempos(); }
+  else if (d.coche) { const b = buses.find(x => x.coche === +d.coche); if (b) { mapa.setView(b.ll, 16, {animate: false}); verBus(b.coche); } }
+  else if (d.parada) { mapa.setView(PARADA.get(+d.parada).ll, 17, {animate: false}); verParada(+d.parada); }
   else if (d.problema) hojaProblema(+d.problema);
   else if (d.linea) verLinea(d.linea);
   else if (d.ver) { const a = avisos.find(x => x.id === d.ver), o = oficiales.find(x => 'of' + x.id === d.ver); cerrar();
@@ -444,7 +480,10 @@ $('#ubi-no').onclick = () => { $('#pedir').hidden = true; if (!DEMO) guardar('ub
 })();
 
 /* ---------- arranque: solo consulta con la app a la vista ---------- */
-pintarRed(); pintarFijos(); traerBuses(); traerAvisos();
+pintarRed(); pintarFijos(); addEventListener('DOMContentLoaded', () => {
+  traerBuses(); traerAvisos();
+  const s = document.createElement('script'); s.src = 'variantes.js'; s.onload = variantesListas; document.head.append(s); // pesa más: se baja aparte
+});
 setInterval(() => document.hidden || traerBuses(), DEMO ? 2000 : CONFIG.cadaSeg * 1000);
 setInterval(() => document.hidden || DEMO || traerAvisos(), 60000);
 const reponer = () => { mapa.invalidateSize({animate: false}); tema(); }; // al volver a la app, redibuja todo
